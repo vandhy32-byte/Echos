@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Echo Lines - CALM IS GOOD</title>
+<style>
+body{margin:0;overflow:hidden;background:#02040a;}
+canvas{display:block;}
+#ui{
+ position:absolute;
+ top:10px;left:10px;
+ color:white;
+ font-family:Arial;
+}
+#gameover{
+ position:absolute;
+ top:45%;
+ width:100%;
+ text-align:center;
+ color:white;
+ font-family:Arial;
+ font-size:40px;
+ display:none;
+}
+</style>
+</head>
+<body>
+
+<div id="ui">Score: <span id="score">0</span></div>
+
+<div id="gameover">
+LOST IN THE NOISE<br>
+<small style="font-size:18px;">Press R to restart</small>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+function resize(){
+ canvas.width=innerWidth;
+ canvas.height=innerHeight;
+ generateMessage("CALM IS GOOD");
+ resetWorld(); // rebuild world after resize
+}
+addEventListener("resize",resize);
+
+const keys={};
+addEventListener("keydown",e=>{
+ keys[e.key]=true;
+ if(gameOver && (e.key==="r"||e.key==="R")) restart();
+});
+addEventListener("keyup",e=>keys[e.key]=false);
+
+let gameOver=false;
+let zeroTimer=0;
+let calmTimer=0;
+
+const player={
+ x:0,y:0,
+ vx:0,vy:0,
+ size:12,
+ calm:100,
+ score:0
+};
+
+function resetPlayer(){
+ player.x=canvas.width/2;
+ player.y=canvas.height/2;
+ player.vx=player.vy=0;
+ player.calm=100;
+ player.score=0;
+ zeroTimer=0;
+ calmTimer=0;
+}
+
+/* ========= CHAOS ========= */
+
+function getChaos(calm){
+ if(calm>=40) return 0;
+ return (40-calm)/40;
+}
+
+/* ========= MESSAGE ========= */
+
+let messageTargets=[];
+
+function generateMessage(text){
+ const temp=document.createElement("canvas");
+ const tctx=temp.getContext("2d");
+
+ temp.width=canvas.width;
+ temp.height=canvas.height;
+
+ tctx.clearRect(0,0,temp.width,temp.height);
+ tctx.fillStyle="white";
+ tctx.font="bold 130px Arial";
+ tctx.textAlign="center";
+ tctx.fillText(text,temp.width/2,temp.height/2);
+
+ const data=tctx.getImageData(0,0,temp.width,temp.height).data;
+ messageTargets=[];
+
+ for(let y=0;y<temp.height;y+=10){
+  for(let x=0;x<temp.width;x+=10){
+   const i=(y*temp.width+x)*4;
+   if(data[i+3]>100){
+    messageTargets.push({x,y});
+   }
+  }
+ }
+}
+
+/* ========= WORLD ========= */
+
+let echoes=[];
+function spawnEcho(){
+ echoes.push({
+  x:Math.random()*canvas.width,
+  y:Math.random()*canvas.height,
+  r:5+Math.random()*3
+ });
+}
+
+let lines=[];
+
+function resetWorld(){
+
+ echoes=[];
+ for(let i=0;i<30;i++)spawnEcho();
+
+ lines=[];
+
+ // enough particles for full message
+ const needed=Math.max(300,messageTargets.length);
+
+ for(let i=0;i<needed;i++){
+   lines.push({
+    x:Math.random()*canvas.width,
+    y:Math.random()*canvas.height,
+    dx:(Math.random()-0.5)*2,
+    dy:(Math.random()-0.5)*2
+   });
+ }
+}
+
+function restart(){
+ gameOver=false;
+ document.getElementById("gameover").style.display="none";
+ resetPlayer();
+ resetWorld();
+}
+
+resize();
+restart();
+
+/* ========= UPDATE ========= */
+
+function update(){
+
+ if(gameOver) return;
+
+ let accel=0.35;
+
+ // panic mode
+ if(player.calm<=0){
+   accel=0.5;
+   player.vx+=(Math.random()-0.5)*0.8;
+   player.vy+=(Math.random()-0.5)*0.8;
+   zeroTimer++;
+ } else {
+   zeroTimer=0;
+ }
+
+ // lose condition
+ if(zeroTimer>180){
+   gameOver=true;
+   document.getElementById("gameover").style.display="block";
+   return;
+ }
+
+ if(keys["w"]||keys["ArrowUp"])player.vy-=accel;
+ if(keys["s"]||keys["ArrowDown"])player.vy+=accel;
+ if(keys["a"]||keys["ArrowLeft"])player.vx-=accel;
+ if(keys["d"]||keys["ArrowRight"])player.vx+=accel;
+
+ player.vx*=0.93;
+ player.vy*=0.93;
+
+ const speed=Math.hypot(player.vx,player.vy);
+
+ // calm system
+ player.calm -= speed*0.35;
+
+ // stillness recovery
+ if(speed<0.2){
+   player.calm += 0.25;
+ } else {
+   player.calm += 0.03;
+ }
+
+ player.calm=Math.max(0,Math.min(100,player.calm));
+
+ player.x+=player.vx;
+ player.y+=player.vy;
+
+ if(player.x<0)player.x=canvas.width;
+ if(player.x>canvas.width)player.x=0;
+ if(player.y<0)player.y=canvas.height;
+ if(player.y>canvas.height)player.y=0;
+
+ const chaos=getChaos(player.calm);
+
+ // calm timer
+ if(chaos===0 && speed<1){
+   calmTimer++;
+ } else {
+   calmTimer=Math.max(0,calmTimer-2);
+ }
+
+ /* ===== LINES ===== */
+ lines.forEach((l,i)=>{
+
+   if(calmTimer>300 && messageTargets[i]){
+      const t=messageTargets[i];
+
+      l.x += (t.x-l.x)*0.08;
+      l.y += (t.y-l.y)*0.08;
+
+      if(Math.abs(t.x-l.x)<0.5) l.x=t.x;
+      if(Math.abs(t.y-l.y)<0.5) l.y=t.y;
+   }
+   else{
+      l.x += l.dx*(1+chaos*4);
+      l.y += l.dy*(1+chaos*4);
+   }
+
+   if(l.x<0||l.x>canvas.width)l.dx*=-1;
+   if(l.y<0||l.y>canvas.height)l.dy*=-1;
+
+   if(chaos>0 && Math.hypot(player.x-l.x,player.y-l.y)<15){
+      player.calm -= chaos*1.5;
+   }
+ });
+
+ /* ===== ECHOES ===== */
+ echoes.forEach(e=>{
+   if(chaos>0){
+     let dx=player.x-e.x;
+     let dy=player.y-e.y;
+     let d=Math.hypot(dx,dy)+0.001;
+     e.x -= (dx/d)*(chaos*5);
+     e.y -= (dy/d)*(chaos*5);
+   }
+
+   if(e.x<0)e.x=canvas.width;
+   if(e.x>canvas.width)e.x=0;
+   if(e.y<0)e.y=canvas.height;
+   if(e.y>canvas.height)e.y=0;
+ });
+
+ for(let i=echoes.length-1;i>=0;i--){
+   let e=echoes[i];
+   if(Math.hypot(player.x-e.x,player.y-e.y)<player.size+e.r){
+      player.score++;
+      player.calm+=15;
+      echoes.splice(i,1);
+      spawnEcho();
+   }
+ }
+
+ document.getElementById("score").textContent=player.score;
+}
+
+/* ========= DRAW ========= */
+
+function draw(){
+
+ const chaos=getChaos(player.calm);
+
+ const shake=chaos*10;
+ const ox=(Math.random()-0.5)*shake;
+ const oy=(Math.random()-0.5)*shake;
+ ctx.setTransform(1,0,0,1,ox,oy);
+
+ ctx.fillStyle="#02040a";
+ ctx.fillRect(-20,-20,canvas.width+40,canvas.height+40);
+
+ const vision=200-chaos*120;
+
+ ctx.save();
+ ctx.beginPath();
+ ctx.arc(player.x,player.y,vision,0,Math.PI*2);
+ ctx.clip();
+
+ // MESSAGE DOTS
+ lines.forEach(l=>{
+   ctx.beginPath();
+   ctx.fillStyle="rgba(255,180,180,0.9)";
+   ctx.arc(l.x,l.y,3,0,Math.PI*2);
+   ctx.fill();
+ });
+
+ echoes.forEach(e=>{
+   ctx.beginPath();
+   ctx.fillStyle="rgba(120,255,255,0.8)";
+   ctx.arc(e.x,e.y,e.r,0,Math.PI*2);
+   ctx.fill();
+ });
+
+ ctx.restore();
+
+ ctx.fillStyle="rgba(0,0,0,0.85)";
+ ctx.beginPath();
+ ctx.rect(0,0,canvas.width,canvas.height);
+ ctx.arc(player.x,player.y,vision,0,Math.PI*2,true);
+ ctx.fill("evenodd");
+
+ ctx.beginPath();
+ ctx.fillStyle=`hsl(${player.calm},90%,60%)`;
+ ctx.arc(player.x,player.y,player.size,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.setTransform(1,0,0,1,0,0);
+}
+
+function loop(){
+ update();
+ draw();
+ requestAnimationFrame(loop);
+}
+loop();
+</script>
+
+</body>
+</html>
